@@ -1,6 +1,8 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const MiioErrorResponseRobotFirmwareError = require("../../../../lib/miio/MiioErrorResponseRobotFirmwareError");
+const MiioTimeoutError = require("../../../../lib/miio/MiioTimeoutError");
 const Pet = require("../../../../lib/robots/dreame/capabilities/DreamePetObstacleAvoidanceControlCapability");
 const Research = require("../../../../lib/robots/dreame/DreameX40CleanGeniusResearch");
 const test = require("node:test");
@@ -203,6 +205,46 @@ test("native read, safety and applied-write errors are fixed and never leak tran
         await assert.rejects(() => fluid.setter("enabled"), error => !error.message.includes("PRIVATE_FLUID"));
         assert.equal(writes.length, ["write", "readback"].includes(phase) ? 1 : 0);
         assert.equal(JSON.stringify(await fluid.serialize()).includes("PRIVATE_FLUID"), false);
+    }
+});
+
+test("an uncertain fluid acknowledgement is resolved by one exact readback without replay", async () => {
+    for (const error of [new MiioTimeoutError({}), new MiioErrorResponseRobotFirmwareError("user ack timeout", {}),
+        Object.assign(new Error("invalid reply"), {code: "MIOT_RESPONSE_INVALID"})]) {
+        for (const observed of [10, 2, 26, null]) {
+            const {fluid, robot, writes, reads} = fixture();
+            const write = robot.miotHelper.writeProperty;
+            robot.miotHelper.writeProperty = async (...args) => {
+                await write(...args);
+                throw error;
+            };
+            robot.miotHelper.readProperty = async (siid, piid) => {
+                reads.push(`${siid}:${piid}`);
+                return observed;
+            };
+            if (observed === 10) {
+                await fluid.setter("enabled");
+            } else {
+                await assert.rejects(() => fluid.setter("enabled"),
+                    observed === null ? /ai_readback_unavailable/ : /ai_readback_mismatch/);
+            }
+            assert.deepEqual(writes, [[4, 22, 10]]);
+            assert.deepEqual(reads, ["fresh_safety", "4:22"]);
+        }
+    }
+});
+
+test("pre-send refusal and explicit firmware rejection skip acknowledgement recovery", async () => {
+    for (const [error, reason] of [
+        [Object.assign(new MiioTimeoutError({}), {code: "MIIO_STAMP_UNAVAILABLE"}), /local_stamp_unavailable/],
+        [new MiioErrorResponseRobotFirmwareError("rejected", {}), /ai_write_unavailable/]
+    ]) {
+        const {fluid, robot, reads} = fixture();
+        robot.miotHelper.writeProperty = async () => {
+            throw error;
+        };
+        await assert.rejects(() => fluid.setter("enabled"), reason);
+        assert.deepEqual(reads, ["fresh_safety"]);
     }
 });
 

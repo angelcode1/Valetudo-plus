@@ -2,6 +2,8 @@
 
 const DreameMiotServices = require("./DreameMiotServices");
 const DreameUtils = require("./DreameUtils");
+const MiioErrorResponseRobotFirmwareError = require("../../miio/MiioErrorResponseRobotFirmwareError");
+const MiioTimeoutError = require("../../miio/MiioTimeoutError");
 const Preflight = require("./DreameX40CleanGeniusPreflight");
 const Quirk = require("../../core/Quirk");
 
@@ -103,8 +105,17 @@ function createQuirk(robot, options) {
                 try {
                     await robot.miotHelper.writeProperty(SIID, PIID, target,
                         {retry: false, interface: "local", strict: true, timeout: 3000});
-                } catch {
-                    throw new FluidError("ai_write_unavailable_native_state_unverified");
+                } catch (error) {
+                    if (error?.code === "MIIO_STAMP_UNAVAILABLE") {
+                        throw new FluidError("local_stamp_unavailable");
+                    }
+                    // These replies leave application uncertain. Verify under the same lock.
+                    const uncertain = error instanceof MiioTimeoutError ||
+                        (error instanceof MiioErrorResponseRobotFirmwareError && error.message === "user ack timeout") ||
+                        error?.code === "MIOT_RESPONSE_INVALID";
+                    if (!uncertain) {
+                        throw new FluidError("ai_write_unavailable_native_state_unverified");
+                    }
                 }
                 // Compare the complete target, not just the requested bit.
                 // Failure may follow an applied write: never retry or roll back blindly.

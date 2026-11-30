@@ -49,8 +49,10 @@ with a three-second timeout per property request. A read may wait up to
 one is in progress, or sends one handshake header if the timestamp is stale.
 There is no replay of the property request, and writes do not prepare or
 recover a handshake. A lost acknowledgement can follow an applied write.
-An error leaves the setting unverified, and the UI refresh makes a separate
-read. Normal miIO callers retain their retry policy.
+After a transport timeout, a firmware acknowledgement timeout, or a malformed
+acknowledgement, the fluid setter reads the complete AI value once while it
+holds the lock. A match confirms the requested settings. A mismatch or failed
+read reports uncertainty. The UI refresh makes a separate read.
 
 The control reports fixed reasons for an unavailable timestamp, a timed-out
 read, an invalid property response and an unrecognized firmware value.

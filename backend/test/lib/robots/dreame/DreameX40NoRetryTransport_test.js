@@ -209,15 +209,14 @@ for (const kind of ["off", "off_not_applied", "off_rejected", "fluid"]) {
             const quirks = Research.createQuirks(robot, {fluidDetection: kind === "fluid",
                 fluidDetectionModel: "dreame.vacuum.r2416"});
             const control = quirks[kind === "fluid" ? 1 : 0];
-            if (kind === "off") {
-                await control.setter("off");
+            if (kind === "off" || kind === "fluid") {
+                await control.setter(kind === "fluid" ? "enabled" : "off");
             } else {
                 const expectedErrors = {
-                    fluid: "X40 fluid detection: ai_write_unavailable_native_state_unverified",
                     off_not_applied: "X40 SmartHost write timed out; native readback did not match",
                     off_rejected: "X40 SmartHost write was rejected by firmware"
                 };
-                await assert.rejects(() => control.setter(kind === "fluid" ? "enabled" : "off"), {
+                await assert.rejects(() => control.setter("off"), {
                     message: expectedErrors[kind]
                 });
             }
